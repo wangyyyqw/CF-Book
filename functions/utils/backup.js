@@ -10,21 +10,19 @@ const BATCH_SIZE = 100;
 // 必须和书目一起备份，否则恢复后书还在但原文件已经找不回来。
 export const BACKUP_TABLES = [
   { name: 'users', columns: ['id', 'username', 'display_name', 'password_hash', 'role', 'disabled', 'created_at', 'updated_at'] },
-  { name: 'books', columns: ['id', 'upload_id', 'title', 'author', 'description', 'cover', 'format', 'isbn', 'publisher', 'language', 'file_name', 'file_size', 'sha256', 'created_by', 'created_at', 'updated_at', 'title_cleaned_at'] },
+  { name: 'books', columns: ['id', 'upload_id', 'title', 'author', 'description', 'cover', 'format', 'isbn', 'publisher', 'language', 'file_name', 'file_size', 'sha256', 'created_by', 'created_at', 'updated_at'] },
   { name: 'uploads', columns: ['upload_id', 'filename', 'mime', 'total_size', 'chunk_size', 'total_chunks', 'sha256', 'status', 'owner', 'verified_at', 'verify_result', 'created_at', 'updated_at'] },
   { name: 'chunks', columns: ['upload_id', 'idx', 'size', 'sha256', 'status', 'tg_chat_id', 'tg_message_id', 'tg_file_id', 'error', 'retries', 'updated_at'] },
   { name: 'book_user_state', columns: ['book_id', 'user_id', 'rating', 'status', 'is_favorite', 'comment', 'updated_at'] },
   { name: 'shelves', columns: ['id', 'name', 'description', 'scope', 'owner', 'created_by', 'sort_order', 'created_at', 'updated_at'] },
   { name: 'shelf_books', columns: ['shelf_id', 'book_id', 'added_by', 'added_at'] },
-  { name: 'tag_dimensions', columns: ['dimension', 'name_zh', 'description'] },
-  { name: 'standard_tags', columns: ['tag_id', 'name', 'dimension', 'category', 'parent_id', 'description', 'status'] },
-  { name: 'standard_tag_aliases', columns: ['alias_id', 'tag_id', 'alias'] },
-  { name: 'book_standard_tags', columns: ['book_id', 'tag_id'] },
   { name: 'tags', columns: ['id', 'name', 'category'] },
   { name: 'book_tags', columns: ['book_id', 'tag_id'] },
 ];
 
 const TABLE_NAMES = new Set(BACKUP_TABLES.map((table) => table.name));
+// 旧备份可能包含已移除的标准标签表；校验时放行，恢复时忽略这些表。
+const LEGACY_TABLES = new Set(['tag_dimensions', 'standard_tags', 'standard_tag_aliases', 'book_standard_tags']);
 
 function toBase64(bytes) {
   let binary = '';
@@ -109,7 +107,7 @@ export function validateBackup(backup) {
   if (Number(backup.version) !== BACKUP_VERSION) return `备份版本不受支持：${backup.version}`;
   if (!backup.tables || typeof backup.tables !== 'object') return '备份缺少数据表';
   for (const name of Object.keys(backup.tables)) {
-    if (!TABLE_NAMES.has(name)) return `备份包含未知数据表：${name}`;
+    if (!TABLE_NAMES.has(name) && !LEGACY_TABLES.has(name)) return `备份包含未知数据表：${name}`;
     if (!Array.isArray(backup.tables[name])) return `数据表 ${name} 不是数组`;
   }
   return null;

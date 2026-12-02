@@ -1,6 +1,6 @@
 import { json, err } from '../utils/http.js';
 import { dbAll, dbGet } from '../utils/db.js';
-import { standardTagDetailsMany } from '../utils/standard-tags.js';
+import { bookTagDetailsMany } from '../utils/tags.js';
 import { canViewShelf } from '../utils/shelves.js';
 
 export async function onRequestGet(context) {
@@ -44,10 +44,12 @@ export async function onRequestGet(context) {
   }
   if (tag) {
     if (tag === '__untagged__') {
-      where.push('NOT EXISTS (SELECT 1 FROM book_standard_tags WHERE book_id = b.id)');
+      where.push('NOT EXISTS (SELECT 1 FROM book_tags WHERE book_id = b.id)');
     } else {
-      where.push('b.id IN (SELECT book_id FROM book_standard_tags WHERE tag_id = ?)');
-      filters.push(tag);
+      const tagId = Number(tag);
+      if (!Number.isInteger(tagId)) return err('标签不存在', 404);
+      where.push('b.id IN (SELECT book_id FROM book_tags WHERE tag_id = ?)');
+      filters.push(tagId);
     }
   }
   if (status) {
@@ -69,7 +71,7 @@ export async function onRequestGet(context) {
     : 'b.*';
   const totalColumn = countRequested ? ', COUNT(*) OVER() AS matched_total' : '';
   const tagsColumn = compact ? '' :
-    ', (SELECT group_concat(t.name, \',\') FROM book_standard_tags bt JOIN standard_tags t ON t.tag_id = bt.tag_id WHERE bt.book_id = b.id) AS tags';
+    ', (SELECT group_concat(t.name, \',\') FROM book_tags bt JOIN tags t ON t.id = bt.tag_id WHERE bt.book_id = b.id) AS tags';
   const books = await dbAll(
     env,
     `SELECT ${columns}${totalColumn}${tagsColumn},
@@ -92,17 +94,10 @@ export async function onRequestGet(context) {
 
   let total = countRequested ? (books.length ? Number(books[0].matched_total) : (offset ?
     (await dbGet(env, `SELECT COUNT(*) AS n ${from}${whereSql}`, user.id, ...filters)).n : 0)) : null;
-  const detailMap = await standardTagDetailsMany(env, books.map((book) => book.id), { namesOnly: compact });
+  const detailMap = await bookTagDetailsMany(env, books.map((book) => book.id));
   for (const book of books) {
     delete book.matched_total;
-    const details = detailMap.get(book.id) || [];
-    book.tag_details = details;
-    if (!compact) {
-      book.tag_categories = details.reduce((groups, tag) => {
-        (groups[tag.dimension] ||= []).push(tag.name);
-        return groups;
-      }, {});
-    }
+    book.tag_details = detailMap.get(book.id) || [];
   }
   return json({ ok: true, books, total, limit, offset, hasMore: total == null ? false : offset + books.length < total }, 200, {
     'Cache-Control': recommended
